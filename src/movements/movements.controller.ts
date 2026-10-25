@@ -1,4 +1,14 @@
-import { Controller, Get, Query, Post, Body } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { ManualStockAdjustmentDto } from './dto/manual-stock-adjustment.dto';
 import { MovementsService } from './movements.service';
 
 @Controller('movements')
@@ -30,5 +40,14 @@ export class MovementsController {
   @Post('bulk-out')
   createBulkOut(@Body() data: any[]) {
     return this.movementsService.createBulkOut(data);
+  }
+
+  @Post('manual-adjustment')
+  @UseGuards(AuthGuard('jwt'))
+  adjustStock(@Body() adjustment: ManualStockAdjustmentDto, @Req() req: any) {
+    return this.movementsService.adjustStock(adjustment, {
+      userId: Number(req.user.sub),
+      role: req.user.role,
+    });
   }
 }
