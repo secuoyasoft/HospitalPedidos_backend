@@ -6,8 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Enum_Role, Movement_Type, Prisma } from '@prisma/client';
-import { convertMeasure } from '../utils/measure-conversion.util';
+import { Enum_Role, Movement, Movement_Type, Prisma } from '@prisma/client';
+import {
+  canConvertMeasure,
+  convertMeasure,
+} from '../utils/measure-conversion.util';
 
 @Injectable()
 export class MovementsService {
@@ -137,18 +140,9 @@ export class MovementsService {
     }
 
     if (user.role !== Enum_Role.ADMINISTRATOR) {
-      const assignment = await this.prisma.userHospital.findFirst({
-        where: {
-          user_id: user.userId,
-          hospital_id: hospitalId,
-          is_active: true,
-        },
-      });
-      if (!assignment) {
-        throw new ForbiddenException(
-          'No tienes permiso para modificar el inventario de este hospital.',
-        );
-      }
+      throw new ForbiddenException(
+        'Solo los administradores pueden ajustar el inventario.',
+      );
     }
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -259,6 +253,236 @@ export class MovementsService {
 
     throw new ConflictException(
       'No se pudo completar el ajuste. Actualiza la pantalla e inténtalo de nuevo.',
+    );
+  }
+
+  async transferBetweenHospitals(transfer: {
+    sourceHospitalId: number;
+    destinationHospitalId: number;
+    items: Array<{
+      productId: number;
+      quantity: number;
+      measure: string;
+      observation?: string;
+    }>;
+  }) {
+    const { sourceHospitalId, destinationHospitalId, items } = transfer;
+
+    if (
+      !Number.isInteger(sourceHospitalId) ||
+      !Number.isInteger(destinationHospitalId) ||
+      sourceHospitalId <= 0 ||
+      destinationHospitalId <= 0 ||
+      sourceHospitalId === destinationHospitalId ||
+      !Array.isArray(items) ||
+      items.length === 0
+    ) {
+      throw new BadRequestException(
+        'Selecciona hospitales distintos y agrega al menos un producto.',
+      );
+    }
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.prisma.$transaction(
+          async (tx) => {
+            const [sourceHospital, destinationHospital] = await Promise.all([
+              tx.hospital.findUnique({ where: { id: sourceHospitalId } }),
+              tx.hospital.findUnique({ where: { id: destinationHospitalId } }),
+            ]);
+
+            if (!sourceHospital || !destinationHospital) {
+              throw new NotFoundException(
+                'No se encontró uno de los hospitales seleccionados.',
+              );
+            }
+
+            const preparedItems: Array<{
+              productId: number;
+              productName: string;
+              quantity: number;
+              measure: string;
+              observation?: string;
+            }> = [];
+            const productTotals = new Map<
+              number,
+              { productName: string; quantity: number; measure: string }
+            >();
+
+            for (const item of items) {
+              if (
+                !Number.isInteger(item.productId) ||
+                item.productId <= 0 ||
+                !Number.isFinite(item.quantity) ||
+                item.quantity <= 0 ||
+                typeof item.measure !== 'string' ||
+                !item.measure.trim()
+              ) {
+                throw new BadRequestException(
+                  'Los datos de uno de los productos no son válidos.',
+                );
+              }
+
+              const product = await tx.product.findUnique({
+                where: { id: item.productId },
+              });
+              if (!product) {
+                throw new NotFoundException(
+                  `No se encontró el producto ${item.productId}.`,
+                );
+              }
+
+              const preferredMeasure =
+                product.preferred_measure?.trim() || 'Unidad';
+              const inputMeasure = item.measure.trim();
+              if (!canConvertMeasure(inputMeasure, preferredMeasure)) {
+                throw new BadRequestException(
+                  `No existe conversión de ${inputMeasure} a ${preferredMeasure} para ${product.name}.`,
+                );
+              }
+
+              const convertedQuantity = convertMeasure(
+                item.quantity,
+                inputMeasure,
+                preferredMeasure,
+              );
+              if (
+                !Number.isFinite(convertedQuantity) ||
+                convertedQuantity <= 0
+              ) {
+                throw new BadRequestException(
+                  `La cantidad de ${product.name} no es válida.`,
+                );
+              }
+
+              preparedItems.push({
+                productId: product.id,
+                productName: product.name,
+                quantity: convertedQuantity,
+                measure: preferredMeasure,
+                observation: item.observation?.trim() || undefined,
+              });
+
+              const previousTotal = productTotals.get(product.id);
+              productTotals.set(product.id, {
+                productName: product.name,
+                quantity: (previousTotal?.quantity ?? 0) + convertedQuantity,
+                measure: preferredMeasure,
+              });
+            }
+
+            const now = new Date();
+            const transferObservation = `traspaso bodega: ${sourceHospital.name}, ${destinationHospital.name}`;
+
+            for (const [productId, total] of productTotals) {
+              const sourceStock = await tx.hospitalStock.findUnique({
+                where: {
+                  product_id_hospital_id: {
+                    product_id: productId,
+                    hospital_id: sourceHospitalId,
+                  },
+                },
+              });
+              const availableQuantity = sourceStock?.quantity ?? 0;
+              if (availableQuantity < total.quantity) {
+                throw new BadRequestException(
+                  `Stock insuficiente para ${total.productName}. Disponible: ${availableQuantity} ${total.measure}; solicitado: ${total.quantity} ${total.measure}. No se realizó ningún traslado.`,
+                );
+              }
+
+              const sourceUpdate = await tx.hospitalStock.updateMany({
+                where: {
+                  id: sourceStock!.id,
+                  quantity: { gte: total.quantity },
+                },
+                data: {
+                  quantity: { decrement: total.quantity },
+                  last_exit_date: now,
+                },
+              });
+              if (sourceUpdate.count !== 1) {
+                throw new ConflictException(
+                  `El stock de ${total.productName} cambió durante el traslado. Actualiza la pantalla e inténtalo de nuevo.`,
+                );
+              }
+
+              await tx.hospitalStock.upsert({
+                where: {
+                  product_id_hospital_id: {
+                    product_id: productId,
+                    hospital_id: destinationHospitalId,
+                  },
+                },
+                create: {
+                  product_id: productId,
+                  product_name: total.productName,
+                  hospital_id: destinationHospitalId,
+                  quantity: total.quantity,
+                  last_entry_date: now,
+                },
+                update: {
+                  product_name: total.productName,
+                  quantity: { increment: total.quantity },
+                  last_entry_date: now,
+                },
+              });
+            }
+
+            const movements: Array<{ outgoing: Movement; incoming: Movement }> =
+              [];
+            for (const item of preparedItems) {
+              const observation = [item.observation, transferObservation]
+                .filter((part) => part != null && part.length > 0)
+                .join(' | ');
+              const commonData = {
+                product_id: item.productId,
+                product_name: item.productName,
+                quantity: item.quantity,
+                measure: item.measure,
+                cost: 0,
+                date: now,
+                observation,
+              };
+
+              const outgoing = await tx.movement.create({
+                data: {
+                  ...commonData,
+                  movement_type: Movement_Type.OUT,
+                  hospital_id: sourceHospitalId,
+                },
+              });
+              const incoming = await tx.movement.create({
+                data: {
+                  ...commonData,
+                  movement_type: Movement_Type.IN,
+                  hospital_id: destinationHospitalId,
+                },
+              });
+              movements.push({ outgoing, incoming });
+            }
+
+            return {
+              sourceHospital: sourceHospital.name,
+              destinationHospital: destinationHospital.name,
+              movements,
+            };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code === 'P2034' && attempt < 2) continue;
+        if (code === 'P2002') {
+          throw new ConflictException(
+            'El inventario cambió durante el traslado. Actualiza la pantalla e inténtalo de nuevo.',
+          );
+        }
+        throw error;
+      }
+    }
+
+    throw new ConflictException(
+      'No se pudo completar el traslado. Actualiza la pantalla e inténtalo de nuevo.',
     );
   }
 

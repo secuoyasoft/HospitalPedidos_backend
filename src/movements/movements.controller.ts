@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ManualStockAdjustmentDto } from './dto/manual-stock-adjustment.dto';
+import { WarehouseTransferDto } from './dto/warehouse-transfer.dto';
 import { MovementsService } from './movements.service';
 
 @Controller('movements')
@@ -49,5 +50,11 @@ export class MovementsController {
       userId: Number(req.user.sub),
       role: req.user.role,
     });
+  }
+
+  @Post('warehouse-transfer')
+  @UseGuards(AuthGuard('jwt'))
+  transferBetweenHospitals(@Body() transfer: WarehouseTransferDto) {
+    return this.movementsService.transferBetweenHospitals(transfer);
   }
 }

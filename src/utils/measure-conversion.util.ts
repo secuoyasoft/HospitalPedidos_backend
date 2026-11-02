@@ -103,6 +103,22 @@ export const conversionRates: Record<string, { base: string; rate: number }> = {
   bolivianos: { base: 'currency', rate: 1 },
 };
 
+export function canConvertMeasure(
+  fromMeasure: string,
+  toMeasure: string | null | undefined,
+): boolean {
+  if (!toMeasure?.trim()) return false;
+
+  const from = normalizeMeasure(fromMeasure);
+  const to = normalizeMeasure(toMeasure);
+  if (!from || !to) return false;
+  if (from === to) return true;
+
+  const fromData = conversionRates[from];
+  const toData = conversionRates[to];
+  return Boolean(fromData && toData && fromData.base === toData.base);
+}
+
 /**
  * Convierte una cantidad de una unidad a otra preferida.
  * Si no son compatibles o no se encuentran, retorna la cantidad original.
