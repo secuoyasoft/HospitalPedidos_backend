@@ -9,6 +9,7 @@ import { Order_Status, Movement_Type } from '@prisma/client';
 import {
   convertMeasure,
   parseAmountMeasure,
+  roundQuantity,
 } from '../utils/measure-conversion.util';
 
 @Injectable()
@@ -134,14 +135,12 @@ export class OrdersService {
           where: { name: item.product_name },
         });
 
-        let finalQuantity = quantity;
+        let finalQuantity = roundQuantity(quantity);
 
         if (product) {
           // Convertir la cantidad si preferred_measure está definido
-          finalQuantity = convertMeasure(
-            quantity,
-            measure,
-            product.preferred_measure,
+          finalQuantity = roundQuantity(
+            convertMeasure(quantity, measure, product.preferred_measure),
           );
 
           // Actualizar o crear stock en HospitalStock
@@ -156,7 +155,7 @@ export class OrdersService {
             await this.prisma.hospitalStock.update({
               where: { id: stockRecord.id },
               data: {
-                quantity: stockRecord.quantity + finalQuantity,
+                quantity: roundQuantity(stockRecord.quantity + finalQuantity),
                 last_entry_date: new Date(),
               },
             });

@@ -46,6 +46,8 @@ export const conversionRates: Record<string, { base: string; rate: number }> = {
   quintales: { base: 'weight', rate: 46000 },
   'bolsa de 10 kilos': { base: 'weight', rate: 10000 },
   'bolsas de 10 kilos': { base: 'weight', rate: 10000 },
+  'carga 8 arrobas' : {'base' : 'weight', 'rate' : 92000},
+  'carga 10 arrobas' : {'base' : 'weight', 'rate' : 115000},
 
   // VOLUMEN (base: mililitros)
   ml: { base: 'volume', rate: 1 },
@@ -103,6 +105,18 @@ export const conversionRates: Record<string, { base: string; rate: number }> = {
   bolivianos: { base: 'currency', rate: 1 },
 };
 
+export function roundQuantity(quantity: number): number {
+  if (!Number.isFinite(quantity)) return quantity;
+  return Math.round((quantity + Number.EPSILON) * 100) / 100;
+}
+
+export function hasAtMostTwoDecimals(quantity: number): boolean {
+  return (
+    Number.isFinite(quantity) &&
+    Math.abs(quantity - roundQuantity(quantity)) < 0.0000001
+  );
+}
+
 export function canConvertMeasure(
   fromMeasure: string,
   toMeasure: string | null | undefined,
@@ -128,12 +142,12 @@ export function convertMeasure(
   fromMeasure: string,
   toMeasure: string | null | undefined,
 ): number {
-  if (!toMeasure) return quantity; // Si no hay unidad preferida, no se hace conversión
+  if (!toMeasure) return roundQuantity(quantity); // Si no hay unidad preferida, no se hace conversión
 
   const from = normalizeMeasure(fromMeasure);
   const to = normalizeMeasure(toMeasure);
 
-  if (from === to) return quantity;
+  if (from === to) return roundQuantity(quantity);
 
   const fromData = conversionRates[from];
   const toData = conversionRates[to];
@@ -145,13 +159,13 @@ export function convertMeasure(
     const quantityInBase = quantity * fromData.rate;
     const convertedQuantity = quantityInBase / toData.rate;
 
-    // Redondeamos a 4 decimales para evitar problemas de precisión (ej. 0.30000000000000004)
-    return Math.round(convertedQuantity * 10000) / 10000;
+    // Limita las cantidades convertidas a dos decimales.
+    return roundQuantity(convertedQuantity);
   }
 
-  // Si no se puede convertir (unidades incompatibles o no soportadas), asumimos que no se modifica.
+  // Si la unidad no es compatible o no está soportada, conserva la cantidad redondeada.
   // Esto es útil por ejemplo si intentan convertir Cajas a Gramos directamente sin un factor del producto.
-  return quantity;
+  return roundQuantity(quantity);
 }
 
 /**

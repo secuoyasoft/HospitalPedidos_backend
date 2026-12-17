@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { roundQuantity } from '../utils/measure-conversion.util';
 
 @Injectable()
 export class ProductsService {
@@ -36,8 +37,15 @@ export class ProductsService {
     }
 
     // Convertir otras propiedades si es necesario
-    if (createProductDto.low_stock !== undefined && typeof createProductDto.low_stock === 'string') {
-      createProductDto.low_stock = parseFloat(createProductDto.low_stock);
+    if (createProductDto.low_stock !== undefined) {
+      createProductDto.low_stock = roundQuantity(
+        Number(createProductDto.low_stock),
+      );
+    }
+    if (createProductDto.quantity !== undefined) {
+      createProductDto.quantity = roundQuantity(
+        Number(createProductDto.quantity),
+      );
     }
     return await this.prisma.product.create({
       data: createProductDto,
@@ -58,14 +66,17 @@ export class ProductsService {
         const stock = stocks.find((s) => s.product_id === p.id);
         return {
           ...p,
-          quantity: stock ? stock.quantity : 0,
+          quantity: roundQuantity(stock ? stock.quantity : 0),
           last_entry_date: stock ? stock.last_entry_date : null,
           last_exit_date: stock ? stock.last_exit_date : null,
         };
       });
     }
 
-    return products;
+    return products.map((product) => ({
+      ...product,
+      quantity: roundQuantity(product.quantity),
+    }));
   }
 
   async getDashboardStats(hospitalId?: string) {
@@ -85,9 +96,12 @@ export class ProductsService {
   }
 
   async findOne(id: number) {
-    return await this.prisma.product.findUnique({
+    const product = await this.prisma.product.findUnique({
       where: { id },
     });
+    return product
+      ? { ...product, quantity: roundQuantity(product.quantity) }
+      : null;
   }
 
   async update(id: number, updateProductDto: any, file?: Express.Multer.File) {
@@ -128,8 +142,15 @@ export class ProductsService {
       updateProductDto.price = parseFloat(updateProductDto.price);
     }
 
-    if (updateProductDto.low_stock !== undefined && typeof updateProductDto.low_stock === 'string') {
-      updateProductDto.low_stock = parseFloat(updateProductDto.low_stock);
+    if (updateProductDto.low_stock !== undefined) {
+      updateProductDto.low_stock = roundQuantity(
+        Number(updateProductDto.low_stock),
+      );
+    }
+    if (updateProductDto.quantity !== undefined) {
+      updateProductDto.quantity = roundQuantity(
+        Number(updateProductDto.quantity),
+      );
     }
 
     // Evitar sobreescribir con null str

@@ -10,6 +10,8 @@ import { Enum_Role, Movement, Movement_Type, Prisma } from '@prisma/client';
 import {
   canConvertMeasure,
   convertMeasure,
+  hasAtMostTwoDecimals,
+  roundQuantity,
 } from '../utils/measure-conversion.util';
 
 @Injectable()
@@ -114,10 +116,14 @@ export class MovementsService {
       whereClause.hospital_id = parseInt(hospitalIdStr, 10);
     }
 
-    return this.prisma.movement.findMany({
+    const movements = await this.prisma.movement.findMany({
       where: whereClause,
       orderBy: { date: 'desc' },
     });
+    return movements.map((movement) => ({
+      ...movement,
+      quantity: roundQuantity(movement.quantity),
+    }));
   }
 
   async adjustStock(
@@ -134,7 +140,8 @@ export class MovementsService {
       !Number.isInteger(productId) ||
       !Number.isInteger(hospitalId) ||
       !Number.isFinite(targetQuantity) ||
-      targetQuantity < 0
+      targetQuantity < 0 ||
+      !hasAtMostTwoDecimals(targetQuantity)
     ) {
       throw new BadRequestException('Los datos del ajuste no son válidos.');
     }
@@ -171,7 +178,7 @@ export class MovementsService {
                 },
               },
             });
-            const currentQuantity = currentStock?.quantity ?? 0;
+            const currentQuantity = roundQuantity(currentStock?.quantity ?? 0);
 
             if (targetQuantity <= currentQuantity) {
               throw new BadRequestException(
@@ -180,7 +187,10 @@ export class MovementsService {
             }
 
             const now = new Date();
-            const difference = targetQuantity - currentQuantity;
+            const normalizedTargetQuantity = roundQuantity(targetQuantity);
+            const difference = roundQuantity(
+              normalizedTargetQuantity - currentQuantity,
+            );
             const preferredMeasure =
               product.preferred_measure?.trim() || 'Unidad';
 
@@ -188,11 +198,11 @@ export class MovementsService {
               const updated = await tx.hospitalStock.updateMany({
                 where: {
                   id: currentStock.id,
-                  quantity: currentQuantity,
+                  quantity: currentStock!.quantity,
                 },
                 data: {
                   product_name: product.name,
-                  quantity: targetQuantity,
+                  quantity: normalizedTargetQuantity,
                   last_entry_date: now,
                 },
               });
@@ -207,7 +217,7 @@ export class MovementsService {
                   product_id: product.id,
                   product_name: product.name,
                   hospital_id: hospitalId,
-                  quantity: targetQuantity,
+                  quantity: normalizedTargetQuantity,
                   last_entry_date: now,
                 },
               });
@@ -231,7 +241,7 @@ export class MovementsService {
               stock: {
                 product_id: product.id,
                 hospital_id: hospitalId,
-                quantity: targetQuantity,
+                quantity: normalizedTargetQuantity,
                 last_entry_date: now,
               },
               movement,
@@ -315,6 +325,7 @@ export class MovementsService {
                 item.productId <= 0 ||
                 !Number.isFinite(item.quantity) ||
                 item.quantity <= 0 ||
+                !hasAtMostTwoDecimals(item.quantity) ||
                 typeof item.measure !== 'string' ||
                 !item.measure.trim()
               ) {
@@ -366,7 +377,9 @@ export class MovementsService {
               const previousTotal = productTotals.get(product.id);
               productTotals.set(product.id, {
                 productName: product.name,
-                quantity: (previousTotal?.quantity ?? 0) + convertedQuantity,
+                quantity: roundQuantity(
+                  (previousTotal?.quantity ?? 0) + convertedQuantity,
+                ),
                 measure: preferredMeasure,
               });
             }
@@ -383,7 +396,9 @@ export class MovementsService {
                   },
                 },
               });
-              const availableQuantity = sourceStock?.quantity ?? 0;
+              const availableQuantity = roundQuantity(
+                sourceStock?.quantity ?? 0,
+              );
               if (availableQuantity < total.quantity) {
                 throw new BadRequestException(
                   `Stock insuficiente para ${total.productName}. Disponible: ${availableQuantity} ${total.measure}; solicitado: ${total.quantity} ${total.measure}. No se realizó ningún traslado.`,
@@ -393,10 +408,10 @@ export class MovementsService {
               const sourceUpdate = await tx.hospitalStock.updateMany({
                 where: {
                   id: sourceStock!.id,
-                  quantity: { gte: total.quantity },
+                  quantity: sourceStock!.quantity,
                 },
                 data: {
-                  quantity: { decrement: total.quantity },
+                  quantity: roundQuantity(availableQuantity - total.quantity),
                   last_exit_date: now,
                 },
               });
@@ -406,26 +421,44 @@ export class MovementsService {
                 );
               }
 
-              await tx.hospitalStock.upsert({
+              const destinationStock = await tx.hospitalStock.findUnique({
                 where: {
                   product_id_hospital_id: {
                     product_id: productId,
                     hospital_id: destinationHospitalId,
                   },
                 },
-                create: {
-                  product_id: productId,
-                  product_name: total.productName,
-                  hospital_id: destinationHospitalId,
-                  quantity: total.quantity,
-                  last_entry_date: now,
-                },
-                update: {
-                  product_name: total.productName,
-                  quantity: { increment: total.quantity },
-                  last_entry_date: now,
-                },
               });
+              if (destinationStock) {
+                const destinationUpdate = await tx.hospitalStock.updateMany({
+                  where: {
+                    id: destinationStock.id,
+                    quantity: destinationStock.quantity,
+                  },
+                  data: {
+                    product_name: total.productName,
+                    quantity: roundQuantity(
+                      destinationStock.quantity + total.quantity,
+                    ),
+                    last_entry_date: now,
+                  },
+                });
+                if (destinationUpdate.count !== 1) {
+                  throw new ConflictException(
+                    'El stock destino cambio durante el traslado. Actualiza la pantalla e intentalo de nuevo.',
+                  );
+                }
+              } else {
+                await tx.hospitalStock.create({
+                  data: {
+                    product_id: productId,
+                    product_name: total.productName,
+                    hospital_id: destinationHospitalId,
+                    quantity: total.quantity,
+                    last_entry_date: now,
+                  },
+                });
+              }
             }
 
             const movements: Array<{ outgoing: Movement; incoming: Movement }> =
@@ -496,14 +529,25 @@ export class MovementsService {
         where: { id: item.productId },
       });
 
-      let finalQuantity = item.quantity;
+      if (
+        !Number.isFinite(item.quantity) ||
+        !hasAtMostTwoDecimals(item.quantity)
+      ) {
+        throw new BadRequestException(
+          'La cantidad debe ser válida y tener como máximo 2 decimales.',
+        );
+      }
+
+      let finalQuantity = roundQuantity(item.quantity);
       let measureToSave = item.measure;
 
       if (product && product.preferred_measure) {
-        finalQuantity = convertMeasure(
-          item.quantity,
-          item.measure,
-          product.preferred_measure,
+        finalQuantity = roundQuantity(
+          convertMeasure(
+            item.quantity,
+            item.measure,
+            product.preferred_measure,
+          ),
         );
         measureToSave = product.preferred_measure;
       }
@@ -533,8 +577,8 @@ export class MovementsService {
         },
       });
 
-      if (!stockRecord || stockRecord.quantity <= 0) {
-        throw new Error(
+      if (!stockRecord || roundQuantity(stockRecord.quantity) < finalQuantity) {
+        throw new BadRequestException(
           `Stock insuficiente para el producto ${item.product_name}`,
         );
       }
@@ -543,7 +587,9 @@ export class MovementsService {
         this.prisma.hospitalStock.update({
           where: { id: stockRecord.id },
           data: {
-            quantity: { decrement: finalQuantity },
+            quantity: roundQuantity(
+              roundQuantity(stockRecord.quantity) - finalQuantity,
+            ),
             last_exit_date: new Date(),
           },
         }),
