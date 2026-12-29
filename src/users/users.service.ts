@@ -1,42 +1,73 @@
 // src/users/users.service.ts
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { Enum_Role, User as PrismaUser } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UsersService {
   constructor(private prisma: PrismaService) {}
 
+  private toUserResponse(user: any) {
+    const { userRoles = [], ...userData } = user;
+    return { ...userData, roles: userRoles.map((userRole) => userRole.role) };
+  }
+
   // MÉTODO NECESARIO: Buscar por email (username)
-  async findByEmail(email: string): Promise<PrismaUser | null> {
+  async findByEmail(email: string) {
     return await this.prisma.user.findUnique({
       where: {
         email: email.toLowerCase().trim(),
       },
+      include: { userRoles: { select: { role: true } } },
     });
   }
 
   // MÉTODO ALTERNATIVO (para mantener compatibilidad)
-  async findByUsername(email: string): Promise<PrismaUser | null> {
+  async findByUsername(email: string) {
     return this.findByEmail(email);
+  }
+
+  async findAuthUserById(id: number) {
+    return this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        email: true,
+        full_name: true,
+        position: true,
+        role: true,
+        userRoles: { select: { role: true } },
+      },
+    });
   }
 
   // CREAR USUARIO con password hasheado
   async create(createUserDto: CreateUserDto) {
-    // Hashear password
+    const roles = [
+      ...new Set(
+        createUserDto.roles ?? (createUserDto.role ? [createUserDto.role] : []),
+      ),
+    ];
+    if (roles.length === 0) {
+      throw new BadRequestException('Asigna al menos un rol al usuario.');
+    }
     const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
 
     const newUser = await this.prisma.user.create({
       data: {
         full_name: createUserDto.full_name,
         position: createUserDto.position,
-        role: createUserDto.role, // ADMINISTRATOR, ORDER_USER, PURCHASE_USER
+        role: roles[0],
         email: createUserDto.email.toLowerCase().trim(),
         phone: createUserDto.phone,
         password: hashedPassword,
+        userRoles: { create: roles.map((role) => ({ role })) },
       },
       select: {
         id: true,
@@ -45,25 +76,26 @@ export class UsersService {
         role: true,
         email: true,
         phone: true,
-        // No incluir password
+        userRoles: { select: { role: true } },
       },
     });
-    return newUser;
+    return this.toUserResponse(newUser);
   }
 
   async findAll() {
-    return await this.prisma.user.findMany({
+    const users = await this.prisma.user.findMany({
       select: {
         id: true,
         full_name: true,
         position: true,
         role: true,
+        userRoles: { select: { role: true } },
         email: true,
         phone: true,
         address: true,
-        password: true,
       },
     });
+    return users.map((user) => this.toUserResponse(user));
   }
 
   async findOne(id: number) {
@@ -74,6 +106,7 @@ export class UsersService {
         full_name: true,
         position: true,
         role: true,
+        userRoles: { select: { role: true } },
         email: true,
         phone: true,
         address: true,
@@ -84,18 +117,40 @@ export class UsersService {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
     }
 
-    return user;
+    return this.toUserResponse(user);
   }
 
   async update(id: number, updateUserDto: UpdateUserDto) {
-    console.log('ENTRANDO A updateUserDto.password:', !!updateUserDto.password); // Si se actualiza password, hashearla
-    if (updateUserDto.password) {
-      updateUserDto.password = await bcrypt.hash(updateUserDto.password, 10);
+    const { roles, role, ...userData } = updateUserDto;
+    if (userData.password) {
+      userData.password = await bcrypt.hash(userData.password, 10);
     }
 
-    return await this.prisma.user.update({
+    const assignedRoles = roles ?? (role ? [role] : undefined);
+    if (assignedRoles && assignedRoles.length === 0) {
+      throw new BadRequestException(
+        'El usuario debe conservar al menos un rol.',
+      );
+    }
+    const normalizedData = {
+      ...userData,
+      ...(userData.email ? { email: userData.email.toLowerCase().trim() } : {}),
+      ...(assignedRoles
+        ? {
+            role: assignedRoles[0],
+            userRoles: {
+              deleteMany: {},
+              create: [...new Set(assignedRoles)].map((assignedRole) => ({
+                role: assignedRole,
+              })),
+            },
+          }
+        : {}),
+    };
+
+    const updatedUser = await this.prisma.user.update({
       where: { id },
-      data: updateUserDto,
+      data: normalizedData,
       select: {
         id: true,
         full_name: true,
@@ -103,16 +158,14 @@ export class UsersService {
         role: true,
         email: true,
         phone: true,
+        userRoles: { select: { role: true } },
       },
     });
+    return this.toUserResponse(updatedUser);
   }
 
   async remove(id: number) {
-    // ELIMINACION DE LA RELACION USUAIOhOSPITAL
-    await this.prisma.userHospital.deleteMany({
-      where: { user_id: id },
-    });
-
+    await this.prisma.userHospital.deleteMany({ where: { user_id: id } });
     return await this.prisma.user.delete({
       where: { id },
     });

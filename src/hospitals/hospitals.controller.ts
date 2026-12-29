@@ -6,12 +6,19 @@ import {
   Patch,
   Param,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Enum_Role } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { HospitalsService } from './hospitals.service';
 import { CreateHospitalDto } from './dto/create-hospital.dto';
 import { UpdateHospitalDto } from './dto/update-hospital.dto';
 
 @Controller('hospitals')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(Enum_Role.ADMINISTRATOR)
 export class HospitalsController {
   constructor(private readonly hospitalsService: HospitalsService) {}
 

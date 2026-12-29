@@ -8,6 +8,7 @@ import {
   MaxLength,
   Matches,
   IsOptional,
+  IsArray,
 } from 'class-validator';
 import { Enum_Role } from '@prisma/client';
 
@@ -46,6 +47,11 @@ export class UpdateUserDto {
     message: `El rol debe ser uno de: ${Object.values(Enum_Role).join(', ')}`,
   })
   role?: Enum_Role; // ← Opcional con "?"
+
+  @IsOptional()
+  @IsArray()
+  @IsEnum(Enum_Role, { each: true })
+  roles?: Enum_Role[];
 
   @IsOptional()
   @IsEmail({}, { message: 'Debe proporcionar un email válido' })

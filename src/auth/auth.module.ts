@@ -16,9 +16,7 @@ import { LocalStrategy } from './strategies/local.strategy';
       secret: process.env.JWT_SECRET || 'secretKey',
       // ↑ La FIRMA SECRETA del hospital. En producción usa variable de entorno
 
-      // signOptions: { expiresIn: '24h' },
-      signOptions: { expiresIn: '100y' },
-      // ↑ El carnet EXPIRA en 24 horas. Después hay que renovarlo
+      signOptions: { expiresIn: '7d' },
     }),
   ],
   providers: [AuthService, LocalStrategy, JwtStrategy], // ← Los guardias de seguridad

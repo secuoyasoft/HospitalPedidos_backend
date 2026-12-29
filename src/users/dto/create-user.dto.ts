@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  IsArray,
 } from 'class-validator';
 import { Enum_Role } from '@prisma/client';
 
@@ -22,11 +23,16 @@ export class CreateUserDto {
   @IsString()
   address?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsEnum(Enum_Role, {
     message: 'Rol debe ser: ADMINISTRATOR, ORDER_USER o PURCHASE_USER',
   })
-  role: Enum_Role;
+  role?: Enum_Role;
+
+  @IsOptional()
+  @IsArray()
+  @IsEnum(Enum_Role, { each: true })
+  roles?: Enum_Role[];
 
   @IsNotEmpty()
   @IsEmail()

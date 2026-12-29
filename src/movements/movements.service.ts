@@ -132,7 +132,7 @@ export class MovementsService {
       hospitalId: number;
       targetQuantity: number;
     },
-    user: { userId: number; role: Enum_Role },
+    user: { userId: number; roles: Enum_Role[] },
   ) {
     const { productId, hospitalId, targetQuantity } = adjustment;
     if (
@@ -146,7 +146,7 @@ export class MovementsService {
       throw new BadRequestException('Los datos del ajuste no son válidos.');
     }
 
-    if (user.role !== Enum_Role.ADMINISTRATOR) {
+    if (!user.roles.includes(Enum_Role.ADMINISTRATOR)) {
       throw new ForbiddenException(
         'Solo los administradores pueden ajustar el inventario.',
       );

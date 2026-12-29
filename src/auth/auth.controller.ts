@@ -1,8 +1,7 @@
 // src/auth/auth.controller.ts
-import { Controller, Post, Body, UseGuards, Request } from '@nestjs/common';
+import { Controller, Post, UseGuards, Request } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service';
-import { CreateUserDto } from '../users/dto/create-user.dto';
 
 @Controller('auth') // ← Todas las rutas empiezan con /auth
 export class AuthController {
@@ -18,14 +17,7 @@ export class AuthController {
     return this.authService.login(req.user); // ← Le damos su carnet
   }
 
-  // ENDPOINT 2: REGISTER (contratar empleado)
-  @Post('register') // ← POST /auth/register
-  async register(@Body() createUserDto: CreateUserDto) {
-    // createUserDto = {name, username, password, role, ...}
-    return this.authService.register(createUserDto);
-  }
-
-  // ENDPOINT 3: PERFIL (ver mi información)
+  // ENDPOINT 2: PERFIL (ver mi información)
   @UseGuards(AuthGuard('jwt')) // ← Guardia JWT revisa el carnet
   @Post('profile') // ← POST /auth/profile (necesita token)
   getProfile(@Request() req) {

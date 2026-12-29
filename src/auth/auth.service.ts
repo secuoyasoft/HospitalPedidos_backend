@@ -1,9 +1,8 @@
 // src/auth/auth.service.ts - VERSIÓN COMPLETA
-import { Injectable, ConflictException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
-import { CreateUserDto } from '../users/dto/create-user.dto';
 
 @Injectable()
 export class AuthService {
@@ -34,12 +33,11 @@ export class AuthService {
   }
 
   async login(user: any) {
+    const roles = (user.userRoles ?? []).map((userRole) => userRole.role);
     const payload = {
       email: user.email,
       sub: user.id,
-      role: user.role,
-      full_name: user.full_name,
-      position: user.position,
+      tokenVersion: 1,
     };
 
     return {
@@ -49,37 +47,9 @@ export class AuthService {
         full_name: user.full_name,
         position: user.position,
         role: user.role,
+        roles,
         email: user.email,
       },
-    };
-  }
-
-  async register(createUserDto: CreateUserDto) {
-    // 1. Verificar si el usuario ya existe
-    const existingUser = await this.usersService.findByEmail(
-      createUserDto.email,
-    );
-
-    if (existingUser) {
-      throw new ConflictException('El email ya está registrado');
-    }
-
-    // 2. Hashear la contraseña
-    const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
-
-    // 3. Preparar datos del usuario con contraseña hasheada
-    const userData = {
-      ...createUserDto,
-      password: hashedPassword,
-    };
-
-    // 4. Crear usuario usando el UsersService
-    const newUser = await this.usersService.create(userData);
-
-    // 5. Retornar el usuario creado (sin contraseña)
-    return {
-      message: 'Usuario registrado exitosamente',
-      user: newUser,
     };
   }
 }

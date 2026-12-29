@@ -102,11 +102,11 @@ export class UserHospitalController {
   @Get('user/:userId/hospitals')
   async getUserHospitals(@Param('userId') userId: string, @Request() req) {
     const currentUserId = req.user.sub;
-    const currentUserRole = req.user.role;
+    const currentUserRoles = req.user.roles ?? [req.user.role];
 
     // Solo puede ver sus propias asignaciones a menos que sea admin
     if (
-      currentUserRole !== Enum_Role.ADMINISTRATOR &&
+      !currentUserRoles.includes(Enum_Role.ADMINISTRATOR) &&
       currentUserId !== +userId
     ) {
       throw new ForbiddenException(
@@ -126,7 +126,7 @@ export class UserHospitalController {
     console.log('🔍 req.user completo:', req.user);
     console.log('🔍 req.user.sub (userId):', req.user.sub);
     console.log('🔍 Tipo de userId:', typeof req.user.sub);
-    console.log('🔍 User role:', req.user.role);
+    console.log('🔍 User roles:', req.user.roles);
 
     const userId = req.user.sub;
 
@@ -169,12 +169,12 @@ export class UserHospitalController {
     @Query('hospital_id') hospitalId: string,
     @Request() req,
   ) {
-    const currentUserRole = req.user.role;
+    const currentUserRoles = req.user.roles ?? [req.user.role];
     const currentUserId = req.user.sub;
 
     // Solo admin puede verificar asignaciones de otros usuarios
     if (
-      currentUserRole !== Enum_Role.ADMINISTRATOR &&
+      !currentUserRoles.includes(Enum_Role.ADMINISTRATOR) &&
       currentUserId !== +userId
     ) {
       throw new ForbiddenException(

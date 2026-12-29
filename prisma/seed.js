@@ -10,7 +10,9 @@ async function main() {
   const adminPassword = process.env.ADMIN_PASSWORD;
 
   if (!adminEmail || !adminPassword) {
-    console.error("❌ ERROR: ADMIN_EMAIL o ADMIN_PASSWORD no están definidos en las variables de entorno.");
+    console.error(
+      '❌ ERROR: ADMIN_EMAIL o ADMIN_PASSWORD no están definidos en las variables de entorno.',
+    );
     process.exit(1);
   }
 
@@ -22,6 +24,7 @@ async function main() {
       full_name: 'Administrador Principal',
       position: 'Administrador del Sistema',
       role: Enum_Role.ADMINISTRATOR,
+      userRoles: { create: [{ role: Enum_Role.ADMINISTRATOR }] },
       email: adminEmail,
       phone: '78945612',
       password: hashedPassword,

@@ -6,12 +6,19 @@ import {
   Patch,
   Param,
   Delete,
+  UseGuards,
 } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Enum_Role } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 import { MeasuresService } from './measures.service';
 import { CreateMeasureDto } from './dto/create-measure.dto';
 import { UpdateMeasureDto } from './dto/update-measure.dto';
 
 @Controller('measures')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(Enum_Role.ADMINISTRATOR)
 export class MeasuresController {
   constructor(private readonly measuresService: MeasuresService) {}
 
@@ -21,6 +28,7 @@ export class MeasuresController {
   }
 
   @Get()
+  @Roles(Enum_Role.ADMINISTRATOR, Enum_Role.ORDER_USER, Enum_Role.PURCHASE_USER)
   findAll() {
     return this.measuresService.findAll();
   }

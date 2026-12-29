@@ -28,11 +28,13 @@ export class OrdersController {
   // ==========================================
 
   @Post('static')
+  @Roles(Enum_Role.ADMINISTRATOR, Enum_Role.ORDER_USER)
   createStatic(@Body() createOrderStaticDto: any) {
     return this.ordersService.createStatic(createOrderStaticDto);
   }
 
   @Get('static')
+  @Roles(Enum_Role.ADMINISTRATOR, Enum_Role.PURCHASE_USER, Enum_Role.ORDER_USER)
   findAllStatic(@Query('hospitalId') hospitalId?: string) {
     return this.ordersService.findAllStatic(
       hospitalId ? +hospitalId : undefined,

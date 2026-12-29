@@ -11,8 +11,13 @@ import { AuthGuard } from '@nestjs/passport';
 import { ManualStockAdjustmentDto } from './dto/manual-stock-adjustment.dto';
 import { WarehouseTransferDto } from './dto/warehouse-transfer.dto';
 import { MovementsService } from './movements.service';
+import { Enum_Role } from '@prisma/client';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Controller('movements')
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+@Roles(Enum_Role.ADMINISTRATOR)
 export class MovementsController {
   constructor(private readonly movementsService: MovementsService) {}
 
@@ -44,16 +49,14 @@ export class MovementsController {
   }
 
   @Post('manual-adjustment')
-  @UseGuards(AuthGuard('jwt'))
   adjustStock(@Body() adjustment: ManualStockAdjustmentDto, @Req() req: any) {
     return this.movementsService.adjustStock(adjustment, {
       userId: Number(req.user.sub),
-      role: req.user.role,
+      roles: req.user.roles ?? [req.user.role],
     });
   }
 
   @Post('warehouse-transfer')
-  @UseGuards(AuthGuard('jwt'))
   transferBetweenHospitals(@Body() transfer: WarehouseTransferDto) {
     return this.movementsService.transferBetweenHospitals(transfer);
   }
